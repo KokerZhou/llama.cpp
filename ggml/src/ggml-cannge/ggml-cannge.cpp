@@ -124,6 +124,9 @@ static const ggml_backend_buffer_i ggml_backend_cannge_buffer_interface = {
     /* .cpy_tensor      = */ nullptr,
     /* .clear           = */ ggml_backend_cannge_buffer_clear,
     /* .reset           = */ nullptr,
+    /* .set_tensor_n    = */ nullptr,
+    /* .get_tensor_n    = */ nullptr,
+    /* .cpy_tensor_n    = */ nullptr,
 };
 
 static ggml_backend_buffer_t ggml_backend_cannge_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft,
@@ -163,9 +166,11 @@ static bool ggml_backend_cannge_buffer_type_is_host(ggml_backend_buffer_type_t b
 static const ggml_backend_buffer_type_i ggml_backend_cannge_buffer_type_interface = {
     /* .get_name         = */ ggml_backend_cannge_buffer_type_name,
     /* .alloc_buffer     = */ ggml_backend_cannge_buffer_type_alloc_buffer,
+    /* .alloc_buffer_n   = */ nullptr,
     /* .get_alignment    = */ ggml_backend_cannge_buffer_type_get_alignment,
     /* .get_max_size     = */ nullptr,
     /* .get_alloc_size   = */ ggml_backend_cannge_buffer_type_get_alloc_size,
+    /* .get_alloc_size_n = */ nullptr,
     /* .is_host          = */ ggml_backend_cannge_buffer_type_is_host,
 };
 
@@ -410,7 +415,8 @@ static void ggml_backend_cannge_device_get_props(ggml_backend_dev_t dev, struct 
                     /* .host_buffer            = */ false,
                     /* .buffer_from_host_ptr   = */ false,
                     /* .events                 = */ false,
-                    /* .mmap_support           = */ false };
+                    /* .mmap_support           = */ false,
+                    /* .fast_async_host_input  = */ false };
 }
 
 static ggml_backend_t ggml_backend_cannge_device_init_backend(ggml_backend_dev_t dev, const char * params) {
