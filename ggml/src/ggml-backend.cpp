@@ -2213,6 +2213,11 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
     ggml_backend_t input_backend = ggml_backend_sched_get_tensor_backend(sched, input);
     struct ggml_tensor * input_cpy = tensor_copy(input, split_backend_id, sched->cur_copy);
 
+    if (getenv("GGML_CANNGE_DEBUG_SR")) {
+        fprintf(stderr, "[DBG-SCHED] split %td backend %d input %s(%p) -> %s(%p)\n",
+                split - sched->splits, split_backend_id, input->name, input->data, input_cpy->name, input_cpy->data);
+    }
+
     // read before the previous split, wait for the copy only
     if (split == &sched->splits[sched->prefetch_split]) {
         for (int i = 0; i < sched->n_prefetched; i++) {
@@ -2486,7 +2491,8 @@ ggml_backend_sched_t ggml_backend_sched_new(
         ggml_backend_dev_get_props(ggml_backend_get_device(backends[b]), &props);
         sched->fast_async_host_input[b] = props.caps.fast_async_host_input && backends[b]->iface.set_tensor_async != NULL && !ggml_backend_is_meta(backends[b]);
 
-        if (sched->n_copies > 1) {
+        if (sched->n_copies > 1 || getenv("GGML_SCHED_EVENTS")) {
+            // Allow event waits at split boundaries without pipeline parallelism.
             for (int c = 0; c < sched->n_copies; c++) {
                 sched->events[b][c] = ggml_backend_event_new(backends[b]->device);
             }
