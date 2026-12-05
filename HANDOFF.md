@@ -17,7 +17,13 @@ TBO/冒烟验证→落盘 note，一批一验，控制变量）。
 1. 通读 `cannge-docs/README.md` → `note-27-failure-chain.md`（17 环根因链 + 当前状态）
    → `note-24-fix-log.md`（F9-F13+）→ `note-25-model-integration.md`（模型集成，含 #8
    病态编译复发）。
-2. 仓库对齐：`GH_TOKEN=<PAT> bash scripts/01_clone_repo.sh`（预期 HEAD=`d3a3ef81f`）。
+2. 仓库对齐：用已授权的 GitHub SSH 密钥执行 `bash scripts/01_clone_repo.sh [目标目录]`。密钥选择和端口由执行机器的 SSH 配置决定。若 22 端口不可用，可按 [GitHub 的 SSH 443 指南](https://docs.github.com/en/authentication/troubleshooting-ssh/using-ssh-over-the-https-port) 配置 `ssh.github.com:443`，首次连接时核对官方主机指纹。执行后记录实际 HEAD。本文的 `d3a3ef81f` 是历史验证基线。
+
+   若需要为这次操作临时指定 `KokerZhou/llama.cpp` 的密钥，可使用以下命令。请将示例路径替换为执行机器上已授权的私钥路径，RSA 和 Ed25519 都可使用。
+
+   ```bash
+   GIT_SSH_COMMAND='ssh -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i /path/to/keys/id_rsa_kokerzhou_llama_cpp' bash scripts/01_clone_repo.sh
+   ```
    注意：旧目录 `/home/developer/cannge-ggml.rsync-era-backup` 是 rsync 时代裸副本
    （内含未入库的 9.0 shim，note-9 §5，F5 hold），不要直接用它构建。
 3. 构建冒烟：`bash scripts/02_build_and_test.sh Ascend910B3`。
@@ -56,7 +62,7 @@ GGML_CANNGE_GRAPH=1 ./build/bin/test-backend-ops test -b CANNGE0 -o ADD,MUL,MUL_
 
 - 未获用户明示禁止 commit/push；message 简洁 + `Assisted-by: Kimi Code`；
 - 禁止 abort；注释按 note-11/note-13 带官方出处、ASCII、1-2 行；T5/T6 不进注释；
-- 凭证不落盘文件、不进 repo、不进笔记（`~/.git-credentials` 600 除外）；
+- SSH 私钥留在生成它的机器，限制文件权限。凭证不进 repo、不进笔记；
 - 记录格式沿用 note 体系（note-30 起编号，别覆盖 1~29）；每轮结束把成果推
   `cannge-handoff-notes` 式笔记分支或交给协调者合入。
 

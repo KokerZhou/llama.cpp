@@ -8,8 +8,8 @@
 
 1. 通读 `cannge-docs/note-27-failure-chain.md` + `note-25-model-integration.md`
    + `note-24-fix-log.md`（当前状态与中断点都在里面）。
-2. 我把 PAT 发你后：`export GH_TOKEN=<PAT>`，然后
-   `bash $HOME/cannge-kit/scripts/01_clone_repo.sh`（预期 HEAD=`d3a3ef81f`）。
+2. 确认 910 开发机有已授权的 GitHub SSH 密钥，然后执行
+   `bash $HOME/cannge-kit/scripts/01_clone_repo.sh`。记录实际 HEAD，`d3a3ef81f` 是历史验证基线。私钥留在生成它的机器。
 3. `bash $HOME/cannge-kit/scripts/02_build_and_test.sh Ascend910B3`，把逐 op
    OK/FAIL/NS 报给我，注明与 310 基线 324/333 的差异（注意 910 的 f32 matmul 门是
    8 元素口径，与 310P 不同属预期）。
