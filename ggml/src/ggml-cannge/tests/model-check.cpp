@@ -26,7 +26,8 @@ int main(int argc, char ** argv) {
     ggml_backend_dev_t devices[] = {device ? ggml_backend_dev_by_name(device_name) : nullptr, nullptr};
     if (device && !devices[0]) return 3;
     mp.devices = devices;
-    mp.n_gpu_layers = device ? 99 : 0;
+    const char * ngl_env = std::getenv("MODEL_CHECK_NGL");
+    mp.n_gpu_layers = device ? (ngl_env ? std::atoi(ngl_env) : 99) : 0;
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model(llama_model_load_from_file(argv[1], mp), llama_model_free);
     if (!model) return 4;
     auto cp = llama_context_default_params();

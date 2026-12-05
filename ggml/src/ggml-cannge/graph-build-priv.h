@@ -103,6 +103,18 @@ struct ggml_cannge_build_context {
     bool get(ggml_tensor * t, cannge_es::EsTensorHolder & holder);
 };
 
+// emit the cast only when it changes dtype; GE did not fold the f16->f16
+// casts we used to emit per gemv (note-52 batch-noise), and each surviving
+// cast is a real kernel on the merged graph
+static inline cannge_es::EsTensorHolder cast_if_needed(cannge_es::EsTensorHolder h, enum ggml_type src_type,
+                                                       ge::DataType dst) {
+    ge::DataType sdt;
+    if (!ggml_cannge_ge_dtype(src_type, sdt) || sdt == dst) {
+        return h;
+    }
+    return cannge_es::Cast(h, (int64_t) dst);
+}
+
 // External inputs become GE graph inputs in io.inputs order.
 bool ggml_cannge_build_inputs(ggml_cannge_build_context & ctx);
 bool ggml_cannge_build_view(ggml_cannge_build_context & ctx, ggml_tensor * node);

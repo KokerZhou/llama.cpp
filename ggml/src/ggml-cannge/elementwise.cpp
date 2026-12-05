@@ -59,7 +59,19 @@ bool ggml_cannge_build_elementwise(ggml_cannge_build_context & ctx, ggml_tensor 
                 }
             }
         }
-        ctx.tensors[node] = op(es0, es1);
+        // ggml-cpu converts both operands to f32 before the op and converts the
+        // result back to src0's dtype (ggml-cpu binary-ops.cpp); GE promotion is
+        // broadcast-dependent (evidence in note-56), so cast both inputs to the
+        // promoted dtype and the result back to the node dtype
+        const ggml_type promoted = src0->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_F32 ? GGML_TYPE_F32 : GGML_TYPE_F16;
+        ge::DataType     compute_dt;
+        ge::DataType     out_dt;
+        if (!ggml_cannge_ge_dtype(promoted, compute_dt) || !ggml_cannge_ge_dtype(node->type, out_dt)) {
+            return ctx.fail("no GE dtype for binary");
+        }
+        auto             result = op(cast_if_needed(es0, src0->type, compute_dt),
+                                     cast_if_needed(es1, src1->type, compute_dt));
+        ctx.tensors[node] = cast_if_needed(result, promoted, out_dt);
         return true;
     };
 
@@ -94,8 +106,16 @@ bool ggml_cannge_build_elementwise(ggml_cannge_build_context & ctx, ggml_tensor 
             std::memcpy(&s, (const float *) node->op_params + 0, sizeof(s));
             std::memcpy(&b, (const float *) node->op_params + 1, sizeof(b));
             // ggml: dst = src0 * s + b (ggml-cpu ops.cpp ggml_compute_forward_scale_f32)
-            auto scaled = cannge_es::Mul(es0, ctx.scalar_cached(s));
-            ctx.tensors[node] = b == 0.0f ? scaled : cannge_es::Add(scaled, ctx.scalar_cached(b));
+            // compute in f32 like the CPU reference: scalar consts are f32, so
+            // cast f16 inputs first instead of relying on GE promotion (note-56)
+            ge::DataType f32dt;
+            ge::DataType out_dt;
+            if (!ggml_cannge_ge_dtype(GGML_TYPE_F32, f32dt) || !ggml_cannge_ge_dtype(node->type, out_dt)) {
+                return ctx.fail("no GE dtype for scale");
+            }
+            auto scaled = cannge_es::Mul(cast_if_needed(es0, src0->type, f32dt), ctx.scalar_cached(s));
+            auto result = b == 0.0f ? scaled : cannge_es::Add(scaled, ctx.scalar_cached(b));
+            ctx.tensors[node] = cast_if_needed(result, GGML_TYPE_F32, out_dt);
             return true;
         }
 
@@ -132,10 +152,20 @@ bool ggml_cannge_build_elementwise(ggml_cannge_build_context & ctx, ggml_tensor 
                 case GGML_UNARY_OP_GELU_ERF:
                     ctx.tensors[node] = cannge_es::Gelu(es0); // include/es/es_nn/es_Gelu.h
                     return true;
-                case GGML_UNARY_OP_GELU_QUICK:
-                    // ggml: x*sigmoid(1.702x) (ggml-cpu vec.h ggml_gelu_quick_f32) == FastGelu
-                    ctx.tensors[node] = cannge_es::FastGelu(es0); // include/es/es_nn/es_FastGelu.h
+                case GGML_UNARY_OP_GELU_QUICK: {
+                    // ggml: x*sigmoid(1.702x) (ggml-cpu vec.h ggml_v_gelu_quick);
+                    // FastGelu measured NMSE 3.4e-6/3.8e-6 against it (note-56),
+                    // and f32 compute follows the CPU reference like SCALE
+                    ge::DataType f32dt;
+                    ge::DataType out_dt;
+                    if (!ggml_cannge_ge_dtype(GGML_TYPE_F32, f32dt) || !ggml_cannge_ge_dtype(node->type, out_dt)) {
+                        return ctx.fail("no GE dtype for gelu_quick");
+                    }
+                    auto x32 = cast_if_needed(es0, src0->type, f32dt);
+                    auto sig = cannge_es::Sigmoid(cannge_es::Mul(x32, ctx.scalar_cached(1.702f)));
+                    ctx.tensors[node] = cast_if_needed(cannge_es::Mul(x32, sig), GGML_TYPE_F32, out_dt);
                     return true;
+                }
                 case GGML_UNARY_OP_EXP:
                     ctx.tensors[node] = cannge_es::Exp(es0); // include/es/es_math/es_Exp.h
                     return true;
@@ -201,9 +231,17 @@ bool ggml_cannge_build_elementwise(ggml_cannge_build_context & ctx, ggml_tensor 
                 case GGML_GLU_OP_GEGLU_ERF:
                     ctx.tensors[node] = cannge_es::Mul(cannge_es::Gelu(first), second); // include/es/es_nn/es_Gelu.h
                     return true;
-                case GGML_GLU_OP_GEGLU_QUICK:
-                    ctx.tensors[node] = cannge_es::Mul(cannge_es::FastGelu(first), second); // include/es/es_nn/es_FastGelu.h
+                case GGML_GLU_OP_GEGLU_QUICK: {
+                    // ggml: x*sigmoid(1.702x) (ggml-cpu vec.h ggml_v_gelu_quick);
+                    // FastGelu measured NMSE 3.4e-6/3.8e-6 against it (note-56)
+                    ge::DataType out_dt;
+                    if (!ggml_cannge_ge_dtype(node->type, out_dt)) {
+                        return ctx.fail("no GE output dtype for geglu_quick");
+                    }
+                    auto act = cannge_es::Mul(cannge_es::Sigmoid(cannge_es::Mul(first, ctx.scalar_cached(1.702f))), first);
+                    ctx.tensors[node] = cast_if_needed(cannge_es::Mul(act, second), GGML_TYPE_F32, out_dt);
                     return true;
+                }
                 default:
                     return ctx.fail("unsupported glu op");
             }

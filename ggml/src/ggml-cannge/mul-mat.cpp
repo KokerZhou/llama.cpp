@@ -48,19 +48,6 @@
 
 namespace cannge_es = ge::es;
 
-// emit the cast only when it changes dtype; GE did not fold the f16->f16
-// casts we used to emit per gemv (note-52 batch-noise), and each surviving
-// cast is a real kernel on the merged graph
-static cannge_es::EsTensorHolder cast_if_needed(cannge_es::EsTensorHolder h, enum ggml_type src_type,
-                                                ge::DataType dst) {
-    ge::DataType sdt;
-    if (!ggml_cannge_ge_dtype(src_type, sdt) || sdt == dst) {
-        return h;
-    }
-    return cannge_es::Cast(h, (int64_t) dst);
-}
-
-
 #include "graph-build-priv.h"
 
 
@@ -324,6 +311,22 @@ bool ggml_cannge_build_matmul(ggml_cannge_build_context & ctx, ggml_tensor * nod
         }
         es1 = cannge_es::Concat(ctx.scalar_cached((int64_t) 0), { es1, zeros }, 2);
     }
+    // GQA broadcast (M>1): ggml maps q-head h to kv-head h/R consecutively
+    // (ggml-cpu ggml-cpu.c i02 = i12 / r2). Expand the weight's batch from G
+    // to G*R with BroadcastTo on a size-1 axis, then BMM on matched batches;
+    // this keeps the graph small (no per-head gemv fanout)
+    const bool gqa_expand = src0->ne[2] != src1->ne[2];
+    if (gqa_expand) {
+        const int64_t B = src0->ne[3];
+        const int64_t G = src0->ne[2];
+        const int64_t R = src1->ne[2] / G;
+        const int64_t K = src0->ne[0];
+        const int64_t N = src0->ne[1];
+        auto kv = cannge_es::Reshape(es0, std::vector<int64_t>{ B, G, 1, N, K });
+        kv = cannge_es::BroadcastTo(kv, ctx.vector_cached(std::vector<int64_t>{ B, G, R, N, K }));
+        es0 = kv;
+        es1 = cannge_es::Reshape(es1, std::vector<int64_t>{ B, G, R, src1->ne[1], K });
+    }
     cannge_es::EsTensorHolder mm;
     if (ggml_n_dims(src0) == 2 && ggml_n_dims(src1) == 2) {
         if (!ggml_cannge_build_matmul_2d(ctx, es1, es0, mm)) {
@@ -334,6 +337,9 @@ bool ggml_cannge_build_matmul(ggml_cannge_build_context & ctx, ggml_tensor * nod
     }
     if (M_pad != M_in) {
         mm = cannge_es::Slice(mm, std::vector<int64_t>{ 0, 0 }, std::vector<int64_t>{ M_in, src0->ne[1] });
+    }
+    if (gqa_expand) {
+        mm = cannge_es::Reshape(mm, ggml_cannge_ge_shape(node));
     }
     if (node->type != (mixed ? GGML_TYPE_F32 : src0->type)) {
         ge::DataType dt;

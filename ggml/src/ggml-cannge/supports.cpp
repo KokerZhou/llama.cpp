@@ -200,8 +200,11 @@ static const char * ggml_cannge_matmul_rejection(const ggml_tensor * op, const g
     if (weights->ne[0] * weights->ne[1] > 262144 && options.limit_matmul) {
         return "matmul weight matrix exceeds GGML_CANNGE_BIGMM limit";
     }
-    if (weights->ne[2] != input->ne[2] || weights->ne[3] != input->ne[3]) {
-        return "batched matmul batch dimensions must match";
+    // ggml allows GQA-style broadcast: the input batch is a multiple of the
+    // weight's (q-head h -> kv-head h/R, ggml-cpu ggml-cpu.c i02 = i12 / r2);
+    // the build expands the weight to match instead of rejecting it
+    if (weights->ne[3] != input->ne[3] || weights->ne[2] <= 0 || input->ne[2] % weights->ne[2] != 0) {
+        return "batched matmul batch dimensions must be equal or broadcast-compatible";
     }
     return nullptr;
 }
