@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - master
+      - linux-arm64-cpu-glibc231
     paths: [
       '.github/workflows/release.yml',
       '**/CMakeLists.txt',
@@ -164,7 +165,7 @@ jobs:
 
   ubuntu-cpu:
     needs: [check-release, ui-build]
-    if: ${{ needs.check-release.outputs.should_release == 'true' }}
+    if: ${{ needs.check-release.outputs.should_release == 'true' || github.ref == 'refs/heads/linux-arm64-cpu-glibc231' }}
     strategy:
       matrix:
         include:
@@ -1841,5 +1842,5 @@ jobs:
 
   ui-build:
     needs: [check-release]
-    if: ${{ needs.check-release.outputs.should_release == 'true' }}
+    if: ${{ needs.check-release.outputs.should_release == 'true' || github.ref == 'refs/heads/linux-arm64-cpu-glibc231' }}
     uses: ./.github/workflows/ui-build.yml
